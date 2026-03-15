@@ -1,0 +1,13 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #020917;
+  color: #e2e8f0;
+  font-family: 'Courier New', monospace;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.leaflet-container { background: #0f172a !important; }
+
+.leaflet-tile-pane { filter: brightness(0.6) saturate(0.8); }

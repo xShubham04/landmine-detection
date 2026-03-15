@@ -1,0 +1,6 @@
+train: C:/landmine-drone-system/dataset/images/train
+val: C:/landmine-drone-system/dataset/images/val
+test: C:/landmine-drone-system/dataset/images/val
+
+nc: 1
+names: ['landmines']
