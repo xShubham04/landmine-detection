@@ -1,13 +1,42 @@
-* { margin: 0; padding: 0; box-sizing: border-box; }
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
 
-body {
-  background: #020917;
-  color: #e2e8f0;
-  font-family: 'Courier New', monospace;
-  height: 100vh;
-  overflow: hidden;
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+  background: #020c14;
+  color: #e0f0ff;
+  font-family: 'Share Tech Mono', monospace;
 }
 
-.leaflet-container { background: #0f172a !important; }
+/* Scanlines */
+body::after {
+  content: '';
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(
+    0deg, transparent, transparent 2px,
+    rgba(0,0,0,0.015) 2px, rgba(0,0,0,0.015) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
 
-.leaflet-tile-pane { filter: brightness(0.6) saturate(0.8); }
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: #020c14; }
+::-webkit-scrollbar-thumb { background: rgba(0,180,255,0.2); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,180,255,0.4); }
+
+@keyframes radar {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes scan {
+  0%   { top: -5%; }
+  100% { top: 105%; }
+}
+
+@keyframes pulse-green {
+  0%, 100% { box-shadow: 0 0 10px rgba(0,255,135,0.3); }
+  50%       { box-shadow: 0 0 25px rgba(0,255,135,0.6), 0 0 50px rgba(0,255,135,0.2); }
+}

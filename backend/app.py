@@ -1,57 +1,37 @@
 from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
+from dotenv import load_dotenv
 import os, sys, uuid
 
+load_dotenv()
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from model.detect import run_detection, draw_detections
-from routing.astar import build_grid, astar, path_to_pixels
+
+from backend.detectors.landmine   import detect as detect_landmine,  draw as draw_landmine
+from backend.detectors.personnel  import detect as detect_personnel, draw as draw_personnel
+from backend.detectors.vehicle    import detect as detect_military,  draw as draw_military
+from backend.detectors.classifier import classify_image
+from database.db import save_mission, get_all_missions, get_stats
 
 app = Flask(__name__)
 CORS(app)
 
 # ── Config ────────────────────────────────────────────────────
-WEIGHTS       = "model/weights/best.pt"
-VAL_DIR       = "dataset/images/val"
 OUTPUT        = "output_detected.jpg"
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-# ── Health Check ──────────────────────────────────────────────
+# ── Health ────────────────────────────────────────────────────
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({
         "status": "running",
-        "model":  os.path.exists(WEIGHTS)
-    })
-
-# ── List val images ───────────────────────────────────────────
-@app.route("/images", methods=["GET"])
-def list_images():
-    images = os.listdir(VAL_DIR)
-    return jsonify({"images": images, "count": len(images)})
-
-# ── Detect from val folder image ──────────────────────────────
-@app.route("/detect", methods=["POST"])
-def detect():
-    data     = request.json
-    img_name = data.get("image")
-
-    if not img_name:
-        return jsonify({"error": "No image provided"}), 400
-
-    img_path = os.path.join(VAL_DIR, img_name)
-    if not os.path.exists(img_path):
-        return jsonify({"error": "Image not found"}), 404
-
-    detections = run_detection(img_path)
-    draw_detections(img_path, detections, OUTPUT)
-
-    return jsonify({
-        "image":      img_name,
-        "detections": detections,
-        "count":      len(detections),
-        "has_mine":   len(detections) > 0
+        "models": {
+            "landmine":  os.path.exists("models/landmine/best.pt"),
+            "military":  os.path.exists("models/military/best.pt"),
+            "personnel": True,
+        }
     })
 
 # ── Upload & Detect ───────────────────────────────────────────
@@ -60,52 +40,89 @@ def upload_detect():
     if "image" not in request.files:
         return jsonify({"error": "No image uploaded"}), 400
 
-    file     = request.files["image"]
+    file = request.files["image"]
     if file.filename == "":
         return jsonify({"error": "Empty filename"}), 400
 
+    # Save uploaded file
     filename = str(uuid.uuid4()) + "_" + secure_filename(file.filename)
     filepath = os.path.join(UPLOAD_FOLDER, filename)
     file.save(filepath)
 
-    detections = run_detection(filepath)
-    draw_detections(filepath, detections, OUTPUT)
+    # ── Auto classify image type ──────────────────────────────
+    image_type = classify_image(filepath)
+    print(f"[APP] Image type: {image_type}")
+
+    # ── Route to correct detector ─────────────────────────────
+    detections    = []
+    detector_used = ""
+
+    if image_type == "thermal":
+        # Thermal image → landmine detector
+        detections    = detect_landmine(filepath)
+        draw_landmine(filepath, detections, OUTPUT)
+        detector_used = "landmine"
+
+    else:
+        # RGB image → run BOTH military + personnel detectors
+        mil_dets = detect_military(filepath)
+        per_dets = detect_personnel(filepath)
+        detections = mil_dets + per_dets
+
+        # Draw all detections on one image
+        if mil_dets:
+            draw_military(filepath, mil_dets, OUTPUT)
+        if per_dets:
+            draw_personnel(
+                OUTPUT if mil_dets else filepath,
+                per_dets,
+                OUTPUT
+            )
+        if not detections:
+            draw_military(filepath, [], OUTPUT)
+
+        detector_used = "military"
+
+    # ── Save to MongoDB ───────────────────────────────────────
+    mission_id = save_mission(
+        filename        = file.filename,
+        detection_count = len(detections),
+        has_mine        = len(detections) > 0,
+        detections      = detections
+    )
 
     return jsonify({
-        "filename":   filename,
-        "detections": detections,
-        "count":      len(detections),
-        "has_mine":   len(detections) > 0
+        "filename":      file.filename,
+        "image_type":    image_type,
+        "detector_used": detector_used,
+        "detections":    detections,
+        "count":         len(detections),
+        "has_mine":      len(detections) > 0,
+        "mission_id":    mission_id
     })
 
-# ── Serve annotated result image ──────────────────────────────
+# ── Serve result image ────────────────────────────────────────
 @app.route("/result-image", methods=["GET"])
 def result_image():
     if os.path.exists(OUTPUT):
         return send_file(
-            os.path.abspath(OUTPUT),   # ← use absolute path
+            os.path.abspath(OUTPUT),
             mimetype="image/jpeg",
-            max_age=0                  # ← no caching
+            max_age=0
         )
     return jsonify({"error": "No result yet"}), 404
 
-# ── Safe Route ────────────────────────────────────────────────
-@app.route("/route", methods=["POST"])
-def route():
-    data       = request.json
-    detections = data.get("detections", [])
+# ── Mission history ───────────────────────────────────────────
+@app.route("/history", methods=["GET"])
+def history():
+    return jsonify({"missions": get_all_missions()})
 
-    grid, rows, cols = build_grid(640, 640, detections)
-    path             = astar(grid, (0, 0), (rows-1, cols-1))
-    pixels           = path_to_pixels(path)
-
-    return jsonify({
-        "path":  pixels,
-        "steps": len(pixels),
-        "found": len(pixels) > 0
-    })
+# ── Stats ─────────────────────────────────────────────────────
+@app.route("/stats", methods=["GET"])
+def stats():
+    return jsonify(get_stats())
 
 if __name__ == "__main__":
-    print("Starting Landmine Detection API...")
+    print("Starting SENTINEL AI API...")
     print("API running at http://localhost:5000")
     app.run(debug=True, port=5000)

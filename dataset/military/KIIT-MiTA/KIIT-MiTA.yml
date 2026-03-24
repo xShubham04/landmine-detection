@@ -1,0 +1,13 @@
+train: C:/sentinel-ai/dataset/military/KIIT-MiTA/train/images
+val: C:/sentinel-ai/dataset/military/KIIT-MiTA/valid/images
+test: C:/sentinel-ai/dataset/military/KIIT-MiTA/test/images
+
+nc: 7
+names:
+  - Artillery
+  - Missile
+  - Radar
+  - Rocket Launcher
+  - Soldier
+  - Tank
+  - Vehicle
